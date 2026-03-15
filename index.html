@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>One Tap • Joy</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=SF+Pro+Display:wght@400;500;600&display=swap');
+        
+        :root {
+            --sf: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+        
+        body {
+            font-family: var(--sf);
+        }
+        
+        .apple-button {
+            transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+            box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1),
+                        0 8px 10px -6px rgb(0 0 0 / 0.1);
+        }
+        
+        .apple-button:active {
+            transform: scale(0.92);
+            box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1);
+        }
+        
+        .cooldown-ring {
+            transition: stroke-dashoffset 0.1s linear;
+            pointer-events: none;             /* ring never steals cursor */
+        }
+        
+        .button-wrapper {
+            cursor: default;                  /* fallback for whole area */
+        }
+        
+        .confetti-overlay {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 50;
+        }
+    </style>
+</head>
+<body class="h-full bg-gradient-to-br from-zinc-950 via-zinc-900 to-black text-white flex items-center justify-center overflow-hidden">
+    <div class="w-full max-w-md mx-auto px-6 text-center">
+        <!-- Subtle header -->
+        <div class="mb-16">
+            <div class="inline-flex items-center gap-2 bg-white/5 backdrop-blur-xl px-5 py-2 rounded-3xl border border-white/10">
+                <div class="w-2 h-2 bg-emerald-400 rounded-full animate-pulse"></div>
+                <p class="text-xs tracking-[2px] font-medium text-white/60">ONE TAP • JOY</p>
+            </div>
+        </div>
+
+        <!-- The Button -->
+        <div class="relative flex items-center justify-center">
+            <!-- Cooldown ring -->
+            <svg id="cooldown-ring" class="absolute w-[280px] h-[280px] -rotate-90 opacity-0 transition-opacity" viewBox="0 0 100 100">
+                <circle 
+                    cx="50" cy="50" r="46" 
+                    fill="none" 
+                    stroke="#22c55e" 
+                    stroke-width="8" 
+                    stroke-dasharray="289"
+                    stroke-dashoffset="289"
+                    stroke-linecap="round"
+                    class="cooldown-ring"/>
+            </svg>
+
+            <button id="joy-button"
+                    class="apple-button w-64 h-64 md:w-72 md:h-72 bg-white text-black rounded-3xl flex items-center justify-center text-7xl font-semibold shadow-2xl active:scale-95 focus:outline-none border-4 border-white/30">
+                ✨
+            </button>
+        </div>
+
+        <!-- Status -->
+        <div id="status" class="mt-10 text-sm font-medium text-white/60 h-6">
+            Tap for instant joy
+        </div>
+
+        <!-- Cooldown text -->
+        <div id="cooldown-text" class="mt-3 text-xs font-mono text-white/40 opacity-0 transition-all">
+            Next tap in <span id="countdown">5.0</span>s
+        </div>
+    </div>
+
+    <script>
+        // Tailwind script
+        function initTailwind() {
+            // Already using Tailwind classes – no runtime script needed
+        }
+
+        // Variables
+        let isOnCooldown = false;
+        let cooldownTime = 5000; // 5 seconds – feels perfect for dopamine spacing
+        let cooldownInterval = null;
+        let remainingTime = cooldownTime;
+        const button = document.getElementById('joy-button');
+        const status = document.getElementById('status');
+        const cooldownText = document.getElementById('cooldown-text');
+        const countdownEl = document.getElementById('countdown');
+        const ring = document.getElementById('cooldown-ring');
+        const circle = ring.querySelector('circle');
+        const circumference = 2 * Math.PI * 46; // radius 46
+        circle.style.strokeDasharray = circumference;
+
+        // Audio Context (Apple-style crisp, uplifting chime)
+        let audioContext;
+        function playJoySound() {
+            if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            
+            // First note – bright and happy
+            const osc1 = audioContext.createOscillator();
+            osc1.type = 'sine';
+            osc1.frequency.setValueAtTime(784, audioContext.currentTime); // G5
+            
+            const gain1 = audioContext.createGain();
+            gain1.gain.value = 0.35;
+            
+            // Second note – higher sparkle
+            const osc2 = audioContext.createOscillator();
+            osc2.type = 'sine';
+            osc2.frequency.setValueAtTime(1046.5, audioContext.currentTime); // C6
+            
+            const gain2 = audioContext.createGain();
+            gain2.gain.value = 0.25;
+            
+            // Soft reverb-like decay
+            const filter = audioContext.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.value = 2400;
+            
+            osc1.connect(gain1).connect(filter);
+            osc2.connect(gain2).connect(filter);
+            filter.connect(audioContext.destination);
+            
+            osc1.start();
+            osc2.start();
+            
+            // Elegant fade out
+            gain1.gain.setValueAtTime(0.35, audioContext.currentTime);
+            gain1.gain.linearRampToValueAtTime(0, audioContext.currentTime + 0.65);
+            
+            gain2.gain.setValueAtTime(0.25, audioContext.currentTime + 0.08);
+            gain2.gain.linearRampToValueAtTime(0, audioContext.currentTime + 0.75);
+            
+            osc1.stop(audioContext.currentTime + 0.8);
+            osc2.stop(audioContext.currentTime + 0.9);
+        }
+
+        // Full-screen confetti – Apple-level dopamine (bright, bouncy, full coverage)
+        function launchConfetti() {
+            const colors = ['#22c55e', '#eab308', '#a855f7', '#06b67f', '#ec4899', '#f43f5e'];
+            
+            // Multiple bursts for full-screen coverage
+            for (let i = 0; i < 6; i++) {
+                setTimeout(() => {
+                    confetti({
+                        particleCount: 80,
+                        spread: 90,
+                        origin: { x: Math.random(), y: Math.random() * 0.6 },
+                        colors: colors,
+                        ticks: 280,
+                        gravity: 0.6,
+                        scalar: 0.9,
+                        drift: Math.random() * 2 - 1
+                    });
+                }, i * 45);
+            }
+            
+            // Final big central burst
+            setTimeout(() => {
+                confetti({
+                    particleCount: 220,
+                    spread: 120,
+                    origin: { x: 0.5, y: 0.6 },
+                    colors: ['#ffffff', ...colors],
+                    scalar: 1.1
+                });
+            }, 180);
+        }
+
+        // Cooldown logic
+        function startCooldown() {
+            isOnCooldown = true;
+            button.disabled = true;
+            button.style.opacity = '0.6';
+            ring.classList.remove('opacity-0');
+            ring.classList.add('opacity-100');
+            
+            remainingTime = cooldownTime;
+            cooldownText.classList.remove('opacity-0');
+            cooldownText.classList.add('opacity-100');
+            
+            // Update ring and countdown
+            let elapsed = 0;
+            const tickRate = 50;
+            
+            cooldownInterval = setInterval(() => {
+                elapsed += tickRate;
+                remainingTime = Math.max(0, cooldownTime - elapsed);
+                
+                const progress = remainingTime / cooldownTime;
+                const offset = circumference * (1 - progress);
+                circle.style.strokeDashoffset = offset;
+                
+                countdownEl.textContent = (remainingTime / 1000).toFixed(1);
+                
+                if (remainingTime <= 0) {
+                    clearInterval(cooldownInterval);
+                    resetCooldown();
+                }
+            }, tickRate);
+        }
+
+        function resetCooldown() {
+            isOnCooldown = false;
+            button.disabled = false;
+            button.style.opacity = '1';
+            ring.classList.add('opacity-0');
+            cooldownText.classList.add('opacity-0');
+            status.textContent = "Tap for instant joy";
+            countdownEl.textContent = "5.0";
+        }
+
+        // Main click handler
+        function handleTap() {
+            if (isOnCooldown) return;
+            
+            // Instant Apple-style feedback
+            button.style.transform = 'scale(0.88)';
+            setTimeout(() => {
+                button.style.transform = 'scale(1)';
+            }, 120);
+            
+            // Dopamine explosion
+            launchConfetti();
+            playJoySound();
+            
+            // Status change
+            status.textContent = "Pure joy delivered ✨";
+            setTimeout(() => {
+                if (!isOnCooldown) status.textContent = "Tap for instant joy";
+            }, 1200);
+            
+            // Start cooldown
+            startCooldown();
+        }
+
+        // Initialize
+        function initApp() {
+            // Button click
+            button.addEventListener('click', handleTap);
+            
+            // Keyboard support (Enter / Space)
+            document.addEventListener('keydown', (e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && !isOnCooldown) {
+                    e.preventDefault();
+                    handleTap();
+                }
+            });
+            
+            // Touch feedback on mobile
+            button.addEventListener('touchstart', () => {
+                if (!isOnCooldown) button.style.transform = 'scale(0.92)';
+            });
+            button.addEventListener('touchend', () => {
+                if (!isOnCooldown) button.style.transform = 'scale(1)';
+            });
+            
+            // Make it feel like a real native app
+            console.log('%cOne Tap • Joy ready ✨\nBuilt with Apple design philosophy in mind: minimal, joyful, responsive.', 
+                        'font-family: monospace; color: #22c55e; font-size: 12px');
+        }
+
+        // Boot the app
+        window.onload = initApp;
+    </script>
+</body>
+</html>
